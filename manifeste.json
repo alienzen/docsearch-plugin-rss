@@ -1,0 +1,42 @@
+{
+  "nom": "rss",
+  "version": "0.1.0",
+  "contract_version": "0.7.1",
+  "image": "localhost/docsearch/plugin-rss:0.1.0",
+  "description": "Indexe des flux RSS et Atom — plusieurs flux par source, plusieurs sources par module",
+  "auteur": "Équipe DocSearch",
+  "capacites": ["ingestion"],
+  "ressources": {"cpus": "0.25", "memoire": "256m"},
+  "sources": [
+    {
+      "nom": "rss_presse",
+      "es_index": "rss_presse",
+      "acl_policy": "public",
+      "label": "Presse",
+      "description": "Articles de presse, agrégés depuis des flux RSS ou Atom",
+      "fields": [
+        {"nom": "flux", "es_type": "keyword", "facet": true, "facet_label": "Flux"}
+      ]
+    },
+    {
+      "nom": "rss_technique",
+      "es_index": "rss_technique",
+      "acl_policy": "public",
+      "label": "Veille technique",
+      "description": "Veille technique, agrégée depuis des flux RSS ou Atom",
+      "fields": [
+        {"nom": "flux", "es_type": "keyword", "facet": true, "facet_label": "Flux"}
+      ]
+    }
+  ],
+  "interface": {
+    "admin_panel": [
+      {"cle": "flux_rss_presse", "type": "liste", "libelle": "Flux de la source « Presse »",
+       "aide": "Une entrée par flux, sous la forme « Libellé|https://… » — le libellé devient la valeur de la facette Flux. Sans libellé, l'hôte est employé."},
+      {"cle": "flux_rss_technique", "type": "liste", "libelle": "Flux de la source « Veille technique »",
+       "aide": "Même forme que ci-dessus."},
+      {"cle": "intervalle", "type": "texte", "libelle": "Intervalle entre deux passes (secondes)", "defaut": "900",
+       "aide": "900 s = 15 min. En dessous de 300, on martèle des serveurs publics pour rien : un flux change rarement plus vite."}
+    ]
+  }
+}

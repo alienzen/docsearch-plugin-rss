@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+.pytest_cache/
+
+# Artefacts de construction et de livraison — jamais versionnés.
+# `podman save` produit une archive de ~200 Mo, au-delà de la limite de
+# 100 Mo par fichier de GitHub : un « git add -A » distrait fait échouer
+# le push AVEC un commit déjà écrit, qu'il faut alors défaire.
+image.tar
+*.tar

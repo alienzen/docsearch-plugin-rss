@@ -1,0 +1,159 @@
+# docsearch-plugin-rss
+
+Indexe des **flux RSS et Atom** dans DocSearch, livré comme module
+complémentaire : son propre dépôt, sa propre image, sa propre unité
+systemd. Voir
+[HOWTO-creer-module-complementaire.md](../docsearch-infra/HOWTO-creer-module-complementaire.md)
+pour le guide, celui-ci pour le code qui tourne.
+
+Il complète les deux modules existants sur l'axe qui leur manquait :
+[docsearch-plugin-annuaire](../docsearch-plugin-annuaire) pousse une
+source unique, [docsearch-plugin-assistant](../docsearch-plugin-assistant)
+n'en pousse aucune. Celui-ci en alimente **plusieurs**, avec **plusieurs
+flux chacune**, depuis un seul conteneur.
+
+## Ce qu'il montre
+
+| | |
+|---|---|
+| **Plusieurs sources par module** | le manifeste en déclare autant qu'il veut, elles lui appartiennent toutes |
+| **Plusieurs flux par source** | agrégés, et distingués à l'écran par la facette « Flux » |
+| **Découverte par l'environnement** | une variable `DOCSEARCH_OPT_FLUX_<SOURCE>` par source : aucune source codée en dur |
+| **Mode archive** | aucun `run_end`, donc aucune suppression — voir ci-dessous |
+| **Requête conditionnelle** | `ETag` / `Last-Modified` : un flux inchangé ne coûte rien |
+
+## Le choix de conception : mode ARCHIVE
+
+**Ce module n'envoie jamais de `run_end`**, et c'est délibéré.
+
+Un flux RSS ne porte que ses derniers articles. Envoyer `run_end`
+déclencherait la réconciliation, qui supprime tout ce qui ne porte pas le
+`run_id` de la passe : à chaque passage, tout ce qui a défilé hors du flux
+disparaîtrait de la recherche. Un moteur de recherche documentaire qui
+oublie la semaine dernière n'a guère d'intérêt.
+
+Sans `run_end`, rien n'est jamais réconcilié, donc rien n'est jamais
+supprimé : les documents s'accumulent. Ce n'est pas un oubli —
+`plugin_worker` vide son tampon **sur délai**, indépendamment de
+`run_end`, donc les documents sont bien indexés. Le `run_id` reste
+obligatoire dans l'enveloppe et devient ici un horodatage de passe.
+
+Trois conséquences à connaître :
+
+- **un flux retiré de la liste laisse ses articles indexés.** Il faut les
+  retirer à la main ; `remove-plugin-source` ne supprime pas l'index ;
+- **un flux en panne est sans gravité**, contrairement au module d'exemple
+  où une lecture ratée doit faire abandonner la passe entière. Ici rien ne
+  supprime : les autres flux continuent ;
+- **la requête conditionnelle devient sûre.** Un 304 ne rend aucun
+  article ; en fenêtre glissante, ce silence aurait fait supprimer tout ce
+  que le flux avait publié.
+
+## Ce qu'il ne fait pas
+
+**Il ne suit pas les liens des articles.** Ce qui est indexé est ce que le
+flux contient — titre, résumé, ou `content:encoded` quand il est présent.
+Aller chercher la page liée reviendrait à réécrire un explorateur web,
+alors qu'il existe déjà un **type de source web** dans le produit, avec le
+sien.
+
+**Il ne parle ni à Elasticsearch, ni à Redis.** Il n'a que Kafka, et le
+réseau des modules ne lui donne rien d'autre. Il ne choisit ni son index
+ni l'ACL de ses documents : ce sont les sources déclarées à son manifeste
+qui les portent.
+
+## Sources livrées
+
+| Source | Index | ACL | Réglage |
+|---|---|---|---|
+| `rss_presse` | `rss_presse` | `public` | `DOCSEARCH_OPT_FLUX_RSS_PRESSE` |
+| `rss_technique` | `rss_technique` | `public` | `DOCSEARCH_OPT_FLUX_RSS_TECHNIQUE` |
+
+Ajouter une source, c'est ajouter une entrée `sources` **et** le réglage
+`flux_<nom>` correspondant, puis republier le module. Aucun code à
+toucher : le module découvre ses sources dans son environnement.
+
+⚠️ **Les noms de source de ce module sont en underscore, jamais en
+tiret.** Les clés de réglage n'admettent pas le tiret
+(`^[a-z][a-z0-9_]*$`) là où les noms de source l'admettent : une source
+`rss-presse` ne pourrait pas avoir de réglage `flux_rss-presse`, et la
+convention casserait. Un test vérifie la correspondance dans les deux
+sens.
+
+## Configuration
+
+| Variable | Défaut | Origine |
+|---|---|---|
+| `KAFKA_BOOTSTRAP` | `kafka:9092` | l'unité |
+| `DOCSEARCH_TOPIC` | `documents-ready` | l'unité |
+| `DOCSEARCH_PLUGIN` | `rss` | l'unité |
+| `DOCSEARCH_OPT_FLUX_<SOURCE>` | — | panneau d'administration |
+| `DOCSEARCH_OPT_INTERVALLE` | `900` | panneau d'administration |
+| `RSS_DELAI_RESEAU` | `20` | délai réseau, en secondes |
+
+Chaque flux se déclare sous la forme **`Libellé|https://…`**, les entrées
+séparées par des virgules. Le libellé devient la valeur de la facette
+« Flux » ; sans lui, l'hôte est employé. On le laisse à l'administrateur
+plutôt que de prendre le titre du flux : celui-ci change quand l'éditeur
+renomme sa rubrique, et en mode archive un titre changé dédoublerait la
+facette pour toujours.
+
+⚠️ **Six à huit flux par source**, pas davantage : un réglage est plafonné
+à 500 caractères par le contrat. Au-delà, c'est `LONGUEUR_MAX_VALEUR`
+qu'il faut relever, pas la peine de contourner par `flux_presse_1` /
+`flux_presse_2`.
+
+⚠️ Ces réglages sont lus **au démarrage**. Les changer depuis le panneau
+ne prend effet qu'après `sudo ./manage.sh plugin appliquer rss`, qui
+réécrit l'unité et redémarre le module — le panneau le signale.
+
+## Production hors ligne
+
+La production est sur intranet **sans accès internet** : ce module n'y
+verra que des flux internes, sauf à lui passer un mandataire (feedparser
+passe par `urllib`, qui respecte `https_proxy`). Les flux publics servent
+au développement et à la recette.
+
+## Construire et installer
+
+```bash
+podman build -t localhost/docsearch/plugin-rss:0.1.0 .
+# ⚠️ Supprimer l'archive AVANT : le transport docker-archive de podman ne
+# sait pas écrire dans une archive existante et s'arrête sur « Error:
+# docker-archive doesn't support modifying existing images ». Il n'a pas
+# d'option de forçage — vérifié sur podman 5.7.
+rm -f image.tar
+podman save -o image.tar localhost/docsearch/plugin-rss:0.1.0
+tar -cf rss-0.1.0.tar manifeste.json image.tar
+
+cd ../docsearch-infra
+sudo ./manage.sh plugin install ../docsearch-plugin-rss/rss-0.1.0.tar
+sudo ./manage.sh plugin enable rss
+```
+
+Le module s'arrête au démarrage si aucun flux n'est configuré : renseigner
+les réglages dans le panneau d'administration, puis
+`sudo ./manage.sh plugin appliquer rss`.
+
+## Tests
+
+```bash
+python -m pytest
+```
+
+32 tests, aucun service ni réseau requis. Les échantillons sont de vrais
+documents RSS 2.0 et Atom 1.0, passés au vrai feedparser, et les messages
+produits au **vrai validateur du contrat**.
+
+Les trois qui comptent :
+
+- `test_aucun_run_end_n_est_jamais_envoye` — le mode archive, dont tout le
+  reste découle ;
+- `test_le_meme_article_dans_deux_flux_donne_deux_documents` — l'URL du
+  flux entre dans l'empreinte de l'identifiant, sans quoi un article
+  syndiqué dans deux flux s'écraserait lui-même et changerait
+  d'attribution à chaque passe ;
+- `test_les_reglages_et_les_sources_se_correspondent_exactement` — la
+  jointure que rien d'autre ne vérifie : un réglage sans source produit
+  des messages refusés par le worker, une source sans réglage reste vide à
+  jamais, et ni l'un ni l'autre ne se voit avant l'exécution.

@@ -1,0 +1,16 @@
+# ── docsearch-plugin-rss — dépendances ───────────────────────
+# Deux, et pas une de plus : le réseau des modules ne donne accès qu'à
+# Kafka, et les flux sont téléchargés en HTTP par feedparser lui-même.
+
+# kafka-python 2.0.2 casse sous Python 3.12 (ModuleNotFoundError:
+# kafka.vendor.six.moves) — kafka-python-ng est le fork maintenu, celui
+# qu'emploient déjà docsearch-ingestion et le module d'exemple.
+kafka-python-ng==2.2.3
+
+# Analyse RSS 0.9x/1.0/2.0 et Atom 0.3/1.0. Justifié malgré la règle sur
+# les dépendances : ce n'est pas une fonction de trois lignes, mais une
+# demi-douzaine de formats de date, des encodages déclarés à tort, les
+# entités XML, et l'assainissement du HTML de contenus venus d'internet.
+# Il porte aussi la requête conditionnelle (ETag / Last-Modified), sur
+# laquelle repose la politesse du module envers des serveurs publics.
+feedparser==6.0.14

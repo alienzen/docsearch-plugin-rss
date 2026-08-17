@@ -1,0 +1,158 @@
+# tests/test_flux.py — Du document RSS ou Atom à la charge DocSearch.
+#
+# Aucun service, aucun réseau : les échantillons sont de vrais documents,
+# passés au vrai feedparser. C'est ici que se joue la correction du
+# module, le reste n'étant que du transport.
+
+import sys
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE / "app"))
+
+import flux  # noqa: E402
+from echantillons import ATOM_1, RSS_2, RSS_SANS_IDENTITE  # noqa: E402
+
+URL = "https://exemple.fr/rss.xml"
+
+
+def test_un_flux_rss_donne_une_charge_par_article():
+    docs = flux.documents(URL, "Le Quotidien", RSS_2)
+
+    assert [d["title"] for d in docs] == [
+        "Le budget 2027 en discussion", "Ouverture du salon du livre",
+    ]
+
+
+def test_le_lien_de_l_article_devient_l_url():
+    """Le cœur en fait `filepath`, donc le lien de la carte de résultat :
+    sans lui, on trouverait l'article sans pouvoir l'ouvrir."""
+    premier = flux.documents(URL, "Le Quotidien", RSS_2)[0]
+
+    assert premier["url"] == "https://exemple.fr/budget-2027"
+
+
+def test_le_contenu_encode_prime_sur_le_resume_et_perd_son_balisage():
+    """`content:encoded` porte l'article, `description` un extrait : c'est
+    le premier qu'on veut indexer. Et le balisage est retiré — feedparser
+    assainit ce qui est dangereux, mais laisse la mise en forme, inutile à
+    la recherche et bruyante dans un extrait de résultat."""
+    premier = flux.documents(URL, "Le Quotidien", RSS_2)[0]
+
+    assert "commission mardi" in premier["content"]
+    assert "dotation aux collectivités" in premier["content"]
+    assert "<" not in premier["content"]
+
+
+def test_la_date_de_publication_est_iso_et_en_utc():
+    """`date_created` est typé `date` dans le mapping : une date mal
+    formée casserait le tri sur toute la source."""
+    premier = flux.documents(URL, "Le Quotidien", RSS_2)[0]
+
+    # 09:30 +0200 == 07:30 UTC
+    assert premier["date_created"] == "2026-08-15T07:30:00+00:00"
+
+
+def test_un_article_sans_date_n_en_invente_pas():
+    atom = flux.documents(URL, "Journal", ATOM_1)[0]
+    sans = flux.documents(URL, "Flux bancal", RSS_SANS_IDENTITE)[0]
+
+    assert atom["date_created"] == "2026-08-16T09:15:00+00:00"
+    assert sans["date_created"] is None
+
+
+def test_les_categories_deviennent_des_mots_cles():
+    premier = flux.documents(URL, "Le Quotidien", RSS_2)[0]
+
+    assert premier["keywords"] == ["Économie", "Budget"]
+
+
+def test_le_libelle_du_flux_est_le_seul_champ_supplementaire():
+    """C'est la facette « Flux », et le manifeste ne déclare qu'elle : un
+    champ non déclaré ferait refuser le document par le cœur."""
+    docs = flux.documents(URL, "Le Quotidien", RSS_2)
+
+    assert all(d["extra"] == {"flux": "Le Quotidien"} for d in docs)
+
+
+def test_atom_est_lu_comme_rss():
+    """Même code, deux formats — c'est la raison d'être de feedparser."""
+    docs = flux.documents("https://tech.exemple.fr/atom.xml", "Journal technique", ATOM_1)
+
+    assert len(docs) == 1
+    assert docs[0]["title"] == "Sortie de la version 5.7"
+    assert docs[0]["author"] == "Dominique Lantier"
+    assert docs[0]["keywords"] == ["conteneurs"]
+    assert "Quadlet" in docs[0]["content"]
+
+
+# ── Identité ─────────────────────────────────────────────────
+
+def test_l_identifiant_ne_bouge_pas_d_une_passe_a_l_autre():
+    """LE test de ce fichier. En mode archive, un identifiant instable
+    réindexerait le même article indéfiniment."""
+    premiers = flux.documents(URL, "Le Quotidien", RSS_2)
+    seconds = flux.documents(URL, "Le Quotidien", RSS_2)
+
+    assert [d["id"] for d in premiers] == [d["id"] for d in seconds]
+
+
+def test_renommer_le_flux_ne_recree_pas_les_documents():
+    """Le libellé est un réglage d'administration : le changer ne doit pas
+    dupliquer tout l'historique. D'où l'URL du flux dans l'empreinte, et
+    pas son libellé."""
+    avant = flux.documents(URL, "Le Quotidien", RSS_2)
+    apres = flux.documents(URL, "Le Quotidien — Une", RSS_2)
+
+    assert [d["id"] for d in avant] == [d["id"] for d in apres]
+
+
+def test_le_meme_article_dans_deux_flux_donne_deux_documents():
+    """Un article syndiqué porte le même `guid` dans les deux flux. Sans
+    l'URL du flux dans l'empreinte, les deux s'écraseraient — un seul
+    document, dont la facette « Flux » changerait de valeur selon l'ordre
+    de traitement."""
+    ici = flux.documents(URL, "Le Quotidien", RSS_2)
+    ailleurs = flux.documents("https://autre.fr/rss.xml", "L'Autre", RSS_2)
+
+    assert {d["id"] for d in ici}.isdisjoint({d["id"] for d in ailleurs})
+
+
+def test_une_entree_sans_guid_ni_lien_est_ecartee():
+    docs = flux.documents(URL, "Flux bancal", RSS_SANS_IDENTITE)
+
+    assert [d["title"] for d in docs] == ["Celle-ci en a un"]
+
+
+def test_un_document_illisible_ne_leve_pas():
+    """feedparser rend ce qu'il a pu analyser ; c'est à l'appelant de voir
+    une liste vide. Lever ici ferait tomber la passe entière pour un flux
+    mal formé."""
+    assert flux.documents(URL, "Cassé", "ceci n'est pas du XML") == []
+
+
+# ── Déclaration des flux ─────────────────────────────────────
+
+def test_les_flux_se_declarent_avec_ou_sans_libelle():
+    declares = flux.flux_declares(
+        "Le Quotidien|https://exemple.fr/rss.xml, https://www.autre.fr/atom.xml"
+    )
+
+    assert declares == [
+        ("Le Quotidien", "https://exemple.fr/rss.xml"),
+        # Sans libellé : l'hôte, sans le `www.`
+        ("autre.fr", "https://www.autre.fr/atom.xml"),
+    ]
+
+
+def test_une_entree_qui_n_est_pas_une_url_est_ignoree():
+    """Le réglage est saisi à la main : une ligne de trop ou un reste de
+    copier-coller ne doit pas empêcher les autres flux de tourner."""
+    declares = flux.flux_declares("n'importe quoi, https://exemple.fr/rss.xml")
+
+    assert declares == [("exemple.fr", "https://exemple.fr/rss.xml")]
+
+
+def test_une_liste_vide_ne_declare_rien():
+    assert flux.flux_declares("") == []
+    assert flux.flux_declares("  ,  ") == []

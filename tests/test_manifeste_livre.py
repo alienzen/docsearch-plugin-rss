@@ -1,0 +1,77 @@
+# tests/test_manifeste_livre.py — Le manifeste livré passe le validateur
+# du contrat, et se raccorde à ce que le code lit.
+#
+# Aucun service requis : `valider_manifeste()` est la fonction que
+# « manage.sh plugin install » appelle en premier, avant de charger la
+# moindre image. La faire tourner ici revient à installer le module à
+# blanc.
+#
+# Même garde-fou que dans les deux autres modules, posé après qu'un
+# manifeste eut visé un contrat périmé sans que rien ne le signale.
+
+import json
+import sys
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE / "app"))
+
+import main  # noqa: E402
+from docsearch_contract import valider_manifeste  # noqa: E402
+
+MANIFESTE = valider_manifeste(json.loads((RACINE / "manifeste.json").read_text(encoding="utf-8")))
+
+
+def test_le_manifeste_livre_est_installable():
+    assert MANIFESTE["nom"] == "rss"
+    assert MANIFESTE["capacites"] == ["ingestion"]
+
+
+def test_chaque_source_a_son_propre_index():
+    """Deux sources sur le même index se supprimeraient mutuellement leurs
+    documents à chaque réconciliation. Le contrat le refuse depuis 0.7.1 ;
+    ce test le dit à hauteur de ce module, où il y a plusieurs sources."""
+    index = [s["es_index"] for s in MANIFESTE["sources"]]
+
+    assert len(set(index)) == len(index)
+
+
+def test_chaque_source_declare_la_facette_flux():
+    """C'est ce qui rend utilisable une source alimentée par plusieurs
+    flux : sans elle, l'agrégat est indistinct. Une facette exige
+    `keyword`, ce que le contrat vérifie de son côté."""
+    for source in MANIFESTE["sources"]:
+        facettes = [c for c in source["fields"] if c["facet"]]
+        assert [c["nom"] for c in facettes] == ["flux"], source["nom"]
+
+
+def test_les_reglages_et_les_sources_se_correspondent_exactement():
+    """LA jointure que rien d'autre ne vérifie, et dans les deux sens.
+
+    Le module découvre ses sources en lisant ses variables
+    `DOCSEARCH_OPT_FLUX_<SOURCE>` : un réglage sans source produirait des
+    messages refusés par le worker (« source absente du registre »), et
+    une source sans réglage resterait vide à jamais. Ni l'un ni l'autre ne
+    se voit avant l'exécution."""
+    sources = {s["nom"] for s in MANIFESTE["sources"]}
+    variables = {
+        r["variable"]: r for r in MANIFESTE["interface"]["admin_panel"]
+        if r["variable"].startswith(main.PREFIXE_FLUX)
+    }
+    depuis_reglages = set(main.sources_declarees(dict.fromkeys(variables, "x")))
+
+    assert depuis_reglages == sources
+
+
+def test_les_flux_se_declarent_en_liste():
+    """Le type `liste` est plafonné à 500 caractères par le contrat, soit
+    six à huit flux : c'est la borne à connaître avant d'en promettre
+    davantage. Un `texte` passerait la même valeur sans que le panneau
+    d'administration sache la découper."""
+    flux = [
+        r for r in MANIFESTE["interface"]["admin_panel"]
+        if r["variable"].startswith(main.PREFIXE_FLUX)
+    ]
+
+    assert flux
+    assert all(r["type"] == "liste" for r in flux)
