@@ -75,3 +75,16 @@ def test_les_flux_se_declarent_en_liste():
 
     assert flux
     assert all(r["type"] == "liste" for r in flux)
+
+
+def test_chaque_source_demande_le_tri_par_date():
+    """Un flux se lit du plus récent au plus ancien : c'est l'ordre
+    attendu d'une veille, et la pertinence n'a guère de sens sur une
+    recherche à un mot dans des dépêches.
+
+    `date_modified` et non `date_created` : c'est le champ que trie
+    l'interface (SORT_OPTIONS) et celui que filtre la facette « Période
+    de modification ». flux.py renseigne les deux, avec repli croisé,
+    précisément pour que ce choix soit tenable."""
+    for source in MANIFESTE["sources"]:
+        assert source["tri_defaut"] == "date_modified", source["nom"]

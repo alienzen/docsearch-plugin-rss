@@ -1,8 +1,8 @@
 {
   "nom": "rss",
-  "version": "0.1.1",
-  "contract_version": "0.7.1",
-  "image": "localhost/docsearch/plugin-rss:0.1.1",
+  "version": "0.2.0",
+  "contract_version": "0.8.0",
+  "image": "localhost/docsearch/plugin-rss:0.2.0",
   "description": "Indexe des flux RSS et Atom — plusieurs flux par source, plusieurs sources par module",
   "auteur": "Équipe DocSearch",
   "capacites": ["ingestion"],
@@ -12,6 +12,7 @@
       "nom": "rss_presse",
       "es_index": "rss_presse",
       "acl_policy": "public",
+      "tri_defaut": "date_modified",
       "label": "Presse",
       "description": "Articles de presse, agrégés depuis des flux RSS ou Atom",
       "fields": [
@@ -22,6 +23,7 @@
       "nom": "rss_technique",
       "es_index": "rss_technique",
       "acl_policy": "public",
+      "tri_defaut": "date_modified",
       "label": "Veille technique",
       "description": "Veille technique, agrégée depuis des flux RSS ou Atom",
       "fields": [
