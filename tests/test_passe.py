@@ -175,6 +175,26 @@ def test_les_documents_sont_constructibles_par_le_coeur(producteur, reseau):
         assert doc["filepath"].startswith("https://exemple.fr/")
 
 
+def test_le_document_construit_garde_sa_date_de_modification(producteur, reseau):
+    """Le contrat RETIRE les dates nulles du document final : une charge
+    sans `date_modified` produit un document sans ce champ, donc exclu de
+    toute période cochée dans l'interface — la facette « Période de
+    modification » porte sur lui seul. Ce test garde le champ vivant de
+    bout en bout, du flux au document indexable."""
+    manifeste = json.loads((RACINE / "manifeste.json").read_text(encoding="utf-8"))
+    brute = next(s for s in manifeste["sources"] if s["nom"] == "rss_presse")
+    source = plugins.depuis_dict("rss_presse", plugins.valider_declaration({
+        **{k: v for k, v in brute.items() if k != "nom"},
+        "plugin": manifeste["nom"],
+    }))
+
+    main.passe(producteur, {"rss_presse": PRESSE}, {})
+
+    for message in producteur.envoyes:
+        _, doc, _ = contract_documents.construire_document(source, message["document"], "passe-1")
+        assert doc["date_modified"] == doc["date_created"]
+
+
 def test_une_passe_porte_un_seul_run_id_et_deux_passes_en_ont_deux(producteur, reseau):
     """Même sans réconciliation, le `run_id` reste obligatoire dans
     l'enveloppe et sert d'horodatage de passe."""

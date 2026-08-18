@@ -11,7 +11,7 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "app"))
 
 import flux  # noqa: E402
-from echantillons import ATOM_1, RSS_2, RSS_SANS_IDENTITE  # noqa: E402
+from echantillons import ATOM_1, ATOM_CORRIGE, RSS_2, RSS_SANS_IDENTITE  # noqa: E402
 
 URL = "https://exemple.fr/rss.xml"
 
@@ -59,6 +59,41 @@ def test_un_article_sans_date_n_en_invente_pas():
 
     assert atom["date_created"] == "2026-08-16T09:15:00+00:00"
     assert sans["date_created"] is None
+    # Pas davantage de date de modification inventée : le contrat retire
+    # les dates nulles, et un champ absent vaut mieux qu'un `indexed_at`
+    # déguisé en date d'article.
+    assert sans["date_modified"] is None
+
+
+def test_un_article_rss_porte_aussi_une_date_de_modification():
+    """C'est `date_modified` que filtre la facette « Période de
+    modification » et que trie « Date de modification », côté cœur —
+    jamais `date_created`. Un flux RSS 2.0 n'ayant que `pubDate`, le
+    renseigner exige un repli : sans lui, aucun article de presse ne
+    ressortirait d'une période cochée, et sans le moindre message."""
+    premier = flux.documents(URL, "Le Quotidien", RSS_2)[0]
+
+    assert premier["date_modified"] == premier["date_created"] == "2026-08-15T07:30:00+00:00"
+
+
+def test_un_article_atom_sans_publication_replie_sur_sa_mise_a_jour():
+    """Symétrique du précédent : Atom peut n'avoir qu'`updated`.
+
+    Le repli est écrit ICI plutôt que laissé à feedparser, dont
+    l'`updated_parsed` retombe tout seul sur `published_parsed` avec un
+    `DeprecationWarning` et l'annonce de sa disparition."""
+    atom = flux.documents(URL, "Journal", ATOM_1)[0]
+
+    assert atom["date_modified"] == atom["date_created"] == "2026-08-16T09:15:00+00:00"
+
+
+def test_un_article_corrige_apres_parution_distingue_ses_deux_dates():
+    """Le seul cas où les deux dates divergent, et la raison d'être du
+    champ : l'article paraît le 12, sa correction est du 17."""
+    corrige = flux.documents(URL, "Journal technique", ATOM_CORRIGE)[0]
+
+    assert corrige["date_created"]  == "2026-08-12T08:00:00+00:00"
+    assert corrige["date_modified"] == "2026-08-17T13:45:00+00:00"
 
 
 def test_les_categories_deviennent_des_mots_cles():

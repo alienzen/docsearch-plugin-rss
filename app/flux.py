@@ -106,18 +106,40 @@ def _contenu(entree) -> str:
     return texte_brut(getattr(entree, "summary", ""))[:LONGUEUR_MAX_CONTENU]
 
 
-def _date(entree) -> str | None:
-    """Date de publication en ISO 8601, ou None.
+def _horodatage(entree, clef: str) -> str | None:
+    """Une date analysée par feedparser, en ISO 8601 UTC, ou None.
 
-    `date_created` est un champ de premier rang du contrat, typé `date`
-    dans le mapping : il se trie et s'affiche comme celui des trois autres
-    chemins d'indexation. Inutile d'en faire un champ supplémentaire.
+    Lecture STRICTE du dictionnaire, et pas `getattr` : sur une entrée
+    sans `updated`, `entree.updated_parsed` rend tout seul le
+    `published_parsed`, avec un `DeprecationWarning` et l'annonce que ce
+    repli disparaîtra (feedparser 6, `FeedParserDict.__getitem__`). Le
+    repli croisé de `_dates()` doit rester le nôtre, visible et stable.
     """
-    for clef in ("published_parsed", "updated_parsed"):
-        struct = getattr(entree, clef, None)
-        if struct:
-            return datetime(*struct[:6], tzinfo=timezone.utc).isoformat()
-    return None
+    struct = dict.get(entree, clef)
+    if not struct:
+        return None
+    return datetime(*struct[:6], tzinfo=timezone.utc).isoformat()
+
+
+def _dates(entree) -> tuple[str | None, str | None]:
+    """`(date_created, date_modified)`, deux champs de premier rang du
+    contrat, typés `date` dans le mapping.
+
+    `date_modified` n'est pas décoratif, et l'omettre ne se voit pas :
+    c'est LUI que filtre la facette « Période de modification » de
+    l'interface, et lui que trie « Date de modification ». Un document
+    qui ne le porte pas est exclu de toute période cochée, en silence, et
+    relégué en fin de tri. Renseigner `date_created` seul ne suffit donc
+    pas — c'était le cas jusqu'ici.
+
+    D'où le repli croisé : un flux RSS 2.0 n'a que `pubDate`, et les deux
+    dates y sont alors égales. Elles ne divergent que sur une entrée
+    portant `published` ET `updated`, ce qui est exactement le sens des
+    deux champs.
+    """
+    publie  = _horodatage(entree, "published_parsed")
+    modifie = _horodatage(entree, "updated_parsed")
+    return publie or modifie, modifie or publie
 
 
 def documents(url_flux: str, libelle: str, contenu) -> list[dict]:
@@ -146,6 +168,7 @@ def documents_de(url_flux: str, libelle: str, analyse) -> list[dict]:
             sans_identite += 1
             continue
         titre = (getattr(entree, "title", "") or getattr(entree, "link", "")).strip()
+        publie, modifie = _dates(entree)
         resultat.append({
             "id":      ident,
             "title":   titre,
@@ -154,7 +177,8 @@ def documents_de(url_flux: str, libelle: str, analyse) -> list[dict]:
             # Devient `filepath` côté cœur, donc le lien de la carte de
             # résultat : c'est ce qui permet d'ouvrir l'article d'origine.
             "url":     getattr(entree, "link", "") or "",
-            "date_created": _date(entree),
+            "date_created":  publie,
+            "date_modified": modifie,
             "keywords": [t.get("term", "").strip() for t in getattr(entree, "tags", []) or [] if t.get("term")],
             # Seul champ supplémentaire, et le seul déclaré au manifeste :
             # c'est lui qui porte la facette « Flux », donc ce qui rend

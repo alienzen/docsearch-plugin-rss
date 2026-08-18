@@ -62,6 +62,38 @@ réseau des modules ne lui donne rien d'autre. Il ne choisit ni son index
 ni l'ACL de ses documents : ce sont les sources déclarées à son manifeste
 qui les portent.
 
+## Les deux dates d'un article
+
+Chaque article porte **`date_created`** et **`date_modified`**, et les
+deux comptent : côté cœur, la facette « Période de modification » filtre
+sur `date_modified`, et le tri par date aussi. Un document qui ne le
+porte pas est **exclu de toute période cochée, sans message**, et relégué
+en fin de tri — c'était le cas avant la 0.1.1, qui ne renseignait que
+`date_created`.
+
+| Format | `date_created` | `date_modified` |
+|---|---|---|
+| RSS 2.0 (`pubDate` seul) | la publication | la même |
+| Atom (`updated` seul) | la mise à jour | la même |
+| Atom (`published` + `updated`) | la publication | la correction |
+
+⚠️ **Le mode archive ne rattrape pas le passé.** La passe qui suit une
+mise à jour du module réindexe tout ce que les flux portent ENCORE — l'état
+`ETag` vit en mémoire, un redémarrage refait donc un téléchargement
+complet. Les articles déjà sortis de leur flux, eux, gardent le document
+qu'ils avaient : sans `date_modified`, ils resteront invisibles à tout
+filtre de période. Rien dans ce module ne peut les corriger, la source ne
+les porte plus.
+
+⚠️ **La facette « Type de fichier » reste affichée, vide, sur une
+recherche limitée aux sources RSS.** Elle ne se retire pas d'ici : le
+contrat écrit `extension: ""` sur tout document poussé par un module
+(`documents.py`), et c'est l'interface qui décide d'afficher la section —
+`dimensionsDeLaSource()` dans `docsearch-ui-vue/src/utils/facettes.ts`
+n'a pas de cas pour le type `plugin` et retombe sur les cinq facettes
+fixes. Même chose pour « Dossier », que le contrat interdit à un module
+de renseigner.
+
 ## Sources livrées
 
 | Source | Index | ACL | Réglage |
@@ -117,17 +149,17 @@ au développement et à la recette.
 ## Construire et installer
 
 ```bash
-podman build -t localhost/docsearch/plugin-rss:0.1.0 .
+podman build -t localhost/docsearch/plugin-rss:0.1.1 .
 # ⚠️ Supprimer l'archive AVANT : le transport docker-archive de podman ne
 # sait pas écrire dans une archive existante et s'arrête sur « Error:
 # docker-archive doesn't support modifying existing images ». Il n'a pas
 # d'option de forçage — vérifié sur podman 5.7.
 rm -f image.tar
-podman save -o image.tar localhost/docsearch/plugin-rss:0.1.0
-tar -cf rss-0.1.0.tar manifeste.json image.tar
+podman save -o image.tar localhost/docsearch/plugin-rss:0.1.1
+tar -cf rss-0.1.1.tar manifeste.json image.tar
 
 cd ../docsearch-infra
-sudo ./manage.sh plugin install ../docsearch-plugin-rss/rss-0.1.0.tar
+sudo ./manage.sh plugin install ../docsearch-plugin-rss/rss-0.1.1.tar
 sudo ./manage.sh plugin enable rss
 ```
 
@@ -141,7 +173,7 @@ les réglages dans le panneau d'administration, puis
 python -m pytest
 ```
 
-32 tests, aucun service ni réseau requis. Les échantillons sont de vrais
+36 tests, aucun service ni réseau requis. Les échantillons sont de vrais
 documents RSS 2.0 et Atom 1.0, passés au vrai feedparser, et les messages
 produits au **vrai validateur du contrat**.
 

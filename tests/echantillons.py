@@ -71,3 +71,24 @@ ATOM_1 = """<?xml version="1.0" encoding="UTF-8"?>
   </entry>
 </feed>
 """
+
+# Atom portant `published` ET `updated` — le seul cas où les deux dates
+# du document divergent. C'est la forme d'un article corrigé après
+# parution, courante en veille technique, et celle qui distingue
+# `date_created` de `date_modified` : partout ailleurs (RSS 2.0, qui n'a
+# que `pubDate`), les deux sont égales.
+ATOM_CORRIGE = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Journal technique</title>
+  <link href="https://tech.exemple.fr/"/>
+  <updated>2026-08-17T14:00:00Z</updated>
+  <entry>
+    <title>Quadlet : correction de l'exemple d'unité</title>
+    <link href="https://tech.exemple.fr/quadlet-exemple"/>
+    <id>urn:uuid:1b7d3f52-6c88-4a19-9d0a-77e1f4c0b3aa</id>
+    <published>2026-08-12T08:00:00Z</published>
+    <updated>2026-08-17T13:45:00Z</updated>
+    <content type="html">&lt;p&gt;L'exemple omettait &lt;code&gt;WantedBy&lt;/code&gt;.&lt;/p&gt;</content>
+  </entry>
+</feed>
+"""

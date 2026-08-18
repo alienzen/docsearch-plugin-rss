@@ -1,8 +1,8 @@
 {
   "nom": "rss",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "contract_version": "0.7.1",
-  "image": "localhost/docsearch/plugin-rss:0.1.0",
+  "image": "localhost/docsearch/plugin-rss:0.1.1",
   "description": "Indexe des flux RSS et Atom — plusieurs flux par source, plusieurs sources par module",
   "auteur": "Équipe DocSearch",
   "capacites": ["ingestion"],
