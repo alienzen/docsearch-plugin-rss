@@ -77,6 +77,18 @@ en fin de tri — c'était le cas avant la 0.1.1, qui ne renseignait que
 | Atom (`updated` seul) | la mise à jour | la même |
 | Atom (`published` + `updated`) | la publication | la correction |
 
+Depuis la 0.2.0, les deux sources déclarent `"tri_defaut":
+"date_modified"` (contrat 0.8.0) : une recherche restreinte à l'une
+d'elles revient du plus récent au plus ancien, sans que l'utilisateur ait
+à choisir. C'est ce qui rend `date_modified` doublement nécessaire — un
+article qui ne le porterait pas se retrouverait relégué en fin de liste
+par le tri même que la source réclame.
+
+Le choix de l'utilisateur prime toujours, « Pertinence » comprise, et le
+défaut ne s'applique qu'à une recherche restreinte à ces sources : une
+recherche fédérée n'a qu'un seul ordre pour tous ses index, et reste donc
+en pertinence.
+
 ⚠️ **Le mode archive ne rattrape pas le passé.** La passe qui suit une
 mise à jour du module réindexe tout ce que les flux portent ENCORE — l'état
 `ETag` vit en mémoire, un redémarrage refait donc un téléchargement
@@ -152,17 +164,17 @@ au développement et à la recette.
 # MODULE_VERSION alimente l'étiquette OCI de l'image. Sans lui, le
 # Dockerfile retombe sur « inconnu » et l'image ne dit plus quelle
 # version elle porte — seul son tag le dirait, et un tag se retague.
-podman build --build-arg MODULE_VERSION=0.1.1 -t localhost/docsearch/plugin-rss:0.1.1 .
+podman build --build-arg MODULE_VERSION=0.2.0 -t localhost/docsearch/plugin-rss:0.2.0 .
 # ⚠️ Supprimer l'archive AVANT : le transport docker-archive de podman ne
 # sait pas écrire dans une archive existante et s'arrête sur « Error:
 # docker-archive doesn't support modifying existing images ». Il n'a pas
 # d'option de forçage — vérifié sur podman 5.7.
 rm -f image.tar
-podman save -o image.tar localhost/docsearch/plugin-rss:0.1.1
-tar -cf rss-0.1.1.tar manifeste.json image.tar
+podman save -o image.tar localhost/docsearch/plugin-rss:0.2.0
+tar -cf rss-0.2.0.tar manifeste.json image.tar
 
 cd ../docsearch-infra
-sudo ./manage.sh plugin install ../docsearch-plugin-rss/rss-0.1.1.tar
+sudo ./manage.sh plugin install ../docsearch-plugin-rss/rss-0.2.0.tar
 sudo ./manage.sh plugin enable rss
 ```
 
@@ -176,7 +188,7 @@ les réglages dans le panneau d'administration, puis
 python -m pytest
 ```
 
-36 tests, aucun service ni réseau requis. Les échantillons sont de vrais
+37 tests, aucun service ni réseau requis. Les échantillons sont de vrais
 documents RSS 2.0 et Atom 1.0, passés au vrai feedparser, et les messages
 produits au **vrai validateur du contrat**.
 
