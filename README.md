@@ -149,7 +149,10 @@ au développement et à la recette.
 ## Construire et installer
 
 ```bash
-podman build -t localhost/docsearch/plugin-rss:0.1.1 .
+# MODULE_VERSION alimente l'étiquette OCI de l'image. Sans lui, le
+# Dockerfile retombe sur « inconnu » et l'image ne dit plus quelle
+# version elle porte — seul son tag le dirait, et un tag se retague.
+podman build --build-arg MODULE_VERSION=0.1.1 -t localhost/docsearch/plugin-rss:0.1.1 .
 # ⚠️ Supprimer l'archive AVANT : le transport docker-archive de podman ne
 # sait pas écrire dans une archive existante et s'arrête sur « Error:
 # docker-archive doesn't support modifying existing images ». Il n'a pas
