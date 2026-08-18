@@ -1,8 +1,8 @@
 {
   "nom": "rss",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "contract_version": "0.8.0",
-  "image": "localhost/docsearch/plugin-rss:0.2.0",
+  "image": "localhost/docsearch/plugin-rss:0.3.0",
   "description": "Indexe des flux RSS et Atom — plusieurs flux par source, plusieurs sources par module",
   "auteur": "Équipe DocSearch",
   "capacites": ["ingestion"],
@@ -16,7 +16,8 @@
       "label": "Presse",
       "description": "Articles de presse, agrégés depuis des flux RSS ou Atom",
       "fields": [
-        {"nom": "flux", "es_type": "keyword", "facet": true, "facet_label": "Flux"}
+        {"nom": "flux", "es_type": "keyword", "facet": true, "facet_label": "Flux"},
+        {"nom": "image", "es_type": "keyword"}
       ]
     },
     {
@@ -27,7 +28,8 @@
       "label": "Veille technique",
       "description": "Veille technique, agrégée depuis des flux RSS ou Atom",
       "fields": [
-        {"nom": "flux", "es_type": "keyword", "facet": true, "facet_label": "Flux"}
+        {"nom": "flux", "es_type": "keyword", "facet": true, "facet_label": "Flux"},
+        {"nom": "image", "es_type": "keyword"}
       ]
     }
   ],

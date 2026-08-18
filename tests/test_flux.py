@@ -11,7 +11,7 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "app"))
 
 import flux  # noqa: E402
-from echantillons import ATOM_1, ATOM_CORRIGE, RSS_2, RSS_SANS_IDENTITE  # noqa: E402
+from echantillons import ATOM_1, ATOM_CORRIGE, RSS_2, RSS_IMAGES, RSS_SANS_IDENTITE  # noqa: E402
 
 URL = "https://exemple.fr/rss.xml"
 
@@ -164,6 +164,78 @@ def test_un_document_illisible_ne_leve_pas():
     une liste vide. Lever ici ferait tomber la passe entière pour un flux
     mal formé."""
     assert flux.documents(URL, "Cassé", "ceci n'est pas du XML") == []
+
+
+# ── Vignette d'article ───────────────────────────────────────
+
+INTRA = "https://intranet.exemple.fr/rss.xml"
+
+
+def _images(echantillon, url=INTRA):
+    """{titre: URL de vignette} — l'article sans image n'a pas la clé."""
+    return {
+        d["title"]: d["extra"].get("image")
+        for d in flux.documents(url, "Intranet", echantillon)
+    }
+
+
+def test_les_quatre_formes_d_image_d_un_flux_sont_reconnues():
+    """Media RSS, vignette média, pièce jointe typée, balisage de
+    l'article : aucune ne domine dans la nature, et un flux n'en porte
+    généralement qu'une. N'en lire qu'une seule laisserait la moitié des
+    sources sans vignette."""
+    images = _images(RSS_IMAGES)
+
+    assert images["Media RSS déclaré"] == "https://intranet.exemple.fr/img/une.jpg"
+    assert images["Une vidéo, et une vignette à côté"] == "https://intranet.exemple.fr/img/reportage.png"
+    assert images["Pièce jointe typée"] == "https://intranet.exemple.fr/img/entretien.png"
+
+
+def test_un_media_qui_n_est_pas_une_image_n_en_devient_pas_une():
+    """Le piège de Media RSS et des `enclosure` : ils servent aussi la
+    vidéo et le son. Un MP4 pris pour une vignette donne un cadre vide sur
+    la carte de résultat, sans rien pour comprendre pourquoi."""
+    images = _images(RSS_IMAGES)
+
+    assert "reportage.mp4" not in images["Une vidéo, et une vignette à côté"]
+    assert "entretien.mp3" not in images["Pièce jointe typée"]
+
+
+def test_l_image_du_corps_de_l_article_est_absolue_et_saute_le_pixel_de_tracage():
+    """Deux choses en une, parce qu'elles se produisent ensemble : un
+    corps d'article écrit ses images en relatif, et commence souvent par
+    un mouchard 1×1 — qui serait sinon « la première image de l'article ».
+
+    L'adresse est résolue contre le lien de l'ARTICLE, pas celui du flux :
+    c'est la base dont se sert le CMS qui a écrit le corps."""
+    images = _images(RSS_IMAGES)
+
+    assert images["Rien que le corps de l'article"] == (
+        "https://intranet.exemple.fr/rubrique/actu/illustration.jpg"
+    )
+
+
+def test_un_article_sans_image_ne_porte_pas_le_champ():
+    """Absent plutôt que vide : un `keyword` vide est un terme comme un
+    autre pour Elasticsearch, et l'interface teste la présence du champ
+    pour décider d'afficher une vignette."""
+    docs = {d["title"]: d for d in flux.documents(INTRA, "Intranet", RSS_IMAGES)}
+
+    assert "image" not in docs["Aucune image"]["extra"]
+    # Le flux de presse ordinaire n'en porte pas non plus : le champ ne
+    # doit pas apparaître à vide sur toute une source.
+    assert all("image" not in d["extra"] for d in flux.documents(URL, "Le Quotidien", RSS_2))
+
+
+def test_une_image_embarquee_ou_demesuree_est_ecartee():
+    """`data:` pèse le poids du fichier dans un champ prévu pour une
+    adresse, et une URL de plus de LONGUEUR_MAX_URL_IMAGE ferait échouer
+    l'indexation du DOCUMENT entier — le champ est mappé `keyword` sans
+    `ignore_above`, et Elasticsearch refuse un terme trop long."""
+    trop_longue = "https://intranet.exemple.fr/img/" + "a" * flux.LONGUEUR_MAX_URL_IMAGE + ".jpg"
+
+    assert flux._url_image("https://intranet.exemple.fr/actu/1", "data:image/png;base64,iVBORw0K") is None
+    assert flux._url_image("https://intranet.exemple.fr/actu/1", trop_longue) is None
 
 
 # ── Déclaration des flux ─────────────────────────────────────

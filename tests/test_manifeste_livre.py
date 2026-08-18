@@ -16,8 +16,10 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "app"))
 
+import flux  # noqa: E402
 import main  # noqa: E402
 from docsearch_contract import valider_manifeste  # noqa: E402
+from echantillons import RSS_IMAGES  # noqa: E402
 
 MANIFESTE = valider_manifeste(json.loads((RACINE / "manifeste.json").read_text(encoding="utf-8")))
 
@@ -43,6 +45,23 @@ def test_chaque_source_declare_la_facette_flux():
     for source in MANIFESTE["sources"]:
         facettes = [c for c in source["fields"] if c["facet"]]
         assert [c["nom"] for c in facettes] == ["flux"], source["nom"]
+
+
+def test_tout_champ_supplementaire_ecrit_par_le_code_est_declare():
+    """L'autre jointure code↔manifeste, symétrique de la suivante.
+
+    Un champ écrit dans `extra` mais absent du manifeste fait REFUSER le
+    document entier — par le contrat d'abord (« champ non déclaré dans le
+    registre »), par le `dynamic: strict` d'Elasticsearch ensuite. Rien
+    ne le signale avant l'exécution, et l'article disparaît sans que la
+    passe échoue."""
+    ecrits = set()
+    for document in flux.documents("https://intranet.exemple.fr/rss.xml", "Intranet", RSS_IMAGES):
+        ecrits |= set(document["extra"])
+
+    assert ecrits == {"flux", "image"}
+    for source in MANIFESTE["sources"]:
+        assert ecrits <= {c["nom"] for c in source["fields"]}, source["nom"]
 
 
 def test_les_reglages_et_les_sources_se_correspondent_exactement():

@@ -12,6 +12,7 @@ import hashlib
 import logging
 import re
 from datetime import datetime, timezone
+from urllib.parse import urljoin
 
 import feedparser
 
@@ -25,6 +26,24 @@ _ESPACES = re.compile(r"\s+")
 # borne existe pour qu'un flux qui embarque une page complète en
 # `content:encoded` ne fasse pas gonfler l'index sans bénéfice.
 LONGUEUR_MAX_CONTENU = 20_000
+
+# ── Vignette d'article ───────────────────────────────────────
+#
+# Le champ `image` est mappé `keyword` côté cœur, sans `ignore_above` :
+# un terme de plus de 32 766 octets fait échouer l'indexation du DOCUMENT
+# entier, pas seulement du champ. Une URL raisonnable tient très largement
+# en dessous — au-delà, mieux vaut un article sans vignette qu'un article
+# absent de l'index.
+LONGUEUR_MAX_URL_IMAGE = 2_000
+
+# Extensions reconnues quand un `media:content` ne déclare ni son `medium`
+# ni son `type`, ce qui est fréquent : sans elles, une vidéo annoncée là
+# deviendrait la vignette de l'article.
+_EXT_IMAGE = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".svg")
+
+_IMG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_SRC = re.compile(r'''\bsrc\s*=\s*["']([^"']+)["']''', re.IGNORECASE)
+_DIMENSION = re.compile(r'''\b(?:width|height)\s*=\s*["']?(\d+)''', re.IGNORECASE)
 
 
 def flux_declares(valeur: str) -> list[tuple[str, str]]:
@@ -106,6 +125,107 @@ def _contenu(entree) -> str:
     return texte_brut(getattr(entree, "summary", ""))[:LONGUEUR_MAX_CONTENU]
 
 
+def _url_image(base: str, brute: str) -> str | None:
+    """URL d'image absolue et indexable, ou None.
+
+    `base` est le lien de l'article, à défaut celui du flux : un flux
+    interne écrit souvent ses images en chemin relatif (« /img/a.jpg »),
+    et feedparser ne les résout que s'il connaît lui-même une base — ce
+    qui n'est pas le cas quand on lui passe un contenu déjà téléchargé,
+    comme le font les tests. Résolu ici, le comportement est le même dans
+    les deux chemins.
+
+    Un `data:` est écarté sans être résolu : c'est une image EMBARQUÉE,
+    qui pèse le poids du fichier dans un champ prévu pour une adresse.
+    """
+    brute = (brute or "").strip()
+    if not brute or brute.startswith("data:"):
+        return None
+    absolue = brute if brute.startswith(("http://", "https://")) else urljoin(base, brute)
+    if not absolue.startswith(("http://", "https://")):
+        # Base inconnue et adresse relative : rien d'ouvrable.
+        return None
+    return absolue if len(absolue) <= LONGUEUR_MAX_URL_IMAGE else None
+
+
+def _est_image(url: str, type_mime: str | None, medium: str | None) -> bool:
+    """Ce média annoncé par le flux est-il une image ?
+
+    Media RSS et les `enclosure` servent aussi bien une vidéo ou un son ;
+    ce qui les distingue, quand c'est renseigné, est `medium` ou le type
+    MIME. Quand ni l'un ni l'autre ne l'est, l'extension tranche —
+    faute de quoi la vignette d'un article pourrait être un MP4.
+    """
+    if medium:
+        return medium == "image"
+    if type_mime:
+        return type_mime.startswith("image/")
+    chemin = url.split("?", 1)[0].split("#", 1)[0].lower()
+    return chemin.endswith(_EXT_IMAGE)
+
+
+def _image_du_balisage(base: str, html: str) -> str | None:
+    """Première `<img>` exploitable d'un corps d'article, ou None.
+
+    Dernier recours, et le moins sûr des quatre : le balisage contient
+    l'illustration, mais aussi les logos, les boutons de partage et les
+    pixels de traçage. Ceux qui déclarent leur taille et tiennent en 2
+    pixels sont écartés — un pixel espion ne se voit pas à l'écran, mais
+    il occuperait la place de la vraie vignette.
+    """
+    for balise in _IMG.findall(html or ""):
+        if any(int(d) <= 2 for d in _DIMENSION.findall(balise)):
+            continue
+        trouve = _SRC.search(balise)
+        candidat = _url_image(base, trouve.group(1)) if trouve else None
+        if candidat:
+            return candidat
+    return None
+
+
+def image(url_flux: str, entree) -> str | None:
+    """URL de la vignette d'un article, ou None s'il n'en porte pas.
+
+    Quatre emplacements, par fiabilité décroissante — les deux premiers
+    DÉCLARENT une image, le troisième l'annonce par son type MIME, le
+    dernier ne fait que la contenir. Le premier candidat exploitable
+    gagne : les flux qui en portent plusieurs mettent l'illustration
+    principale en tête, et comparer les tailles supposerait de les
+    télécharger, ce que ce module ne fait jamais.
+
+    Aucune vérification que l'adresse RÉPOND : le module n'a pas de
+    réseau vers l'internet public en production, et une image cassée est
+    masquée à l'affichage (`@error` côté interface). Vérifier ici
+    coûterait une requête par article, à chaque passe.
+    """
+    base = getattr(entree, "link", "") or url_flux
+
+    for media in getattr(entree, "media_content", None) or []:
+        candidat = _url_image(base, media.get("url"))
+        if candidat and _est_image(candidat, media.get("type"), media.get("medium")):
+            return candidat
+
+    # Une `media:thumbnail` est une vignette par définition : elle n'a ni
+    # `medium` ni type à vérifier.
+    for vignette in getattr(entree, "media_thumbnail", None) or []:
+        candidat = _url_image(base, vignette.get("url"))
+        if candidat:
+            return candidat
+
+    # feedparser nomme `href` ce que RSS appelle `url` dans une enclosure.
+    for jointe in getattr(entree, "enclosures", None) or []:
+        candidat = _url_image(base, jointe.get("href"))
+        if candidat and _est_image(candidat, jointe.get("type"), None):
+            return candidat
+
+    morceaux = getattr(entree, "content", None) or []
+    for morceau in morceaux:
+        candidat = _image_du_balisage(base, morceau.get("value", ""))
+        if candidat:
+            return candidat
+    return _image_du_balisage(base, getattr(entree, "summary", ""))
+
+
 def _horodatage(entree, clef: str) -> str | None:
     """Une date analysée par feedparser, en ISO 8601 UTC, ou None.
 
@@ -169,6 +289,7 @@ def documents_de(url_flux: str, libelle: str, analyse) -> list[dict]:
             continue
         titre = (getattr(entree, "title", "") or getattr(entree, "link", "")).strip()
         publie, modifie = _dates(entree)
+        vignette = image(url_flux, entree)
         resultat.append({
             "id":      ident,
             "title":   titre,
@@ -180,10 +301,16 @@ def documents_de(url_flux: str, libelle: str, analyse) -> list[dict]:
             "date_created":  publie,
             "date_modified": modifie,
             "keywords": [t.get("term", "").strip() for t in getattr(entree, "tags", []) or [] if t.get("term")],
-            # Seul champ supplémentaire, et le seul déclaré au manifeste :
-            # c'est lui qui porte la facette « Flux », donc ce qui rend
-            # utilisable une source alimentée par plusieurs flux.
-            "extra":   {"flux": libelle},
+            # Champs supplémentaires, tous deux déclarés au manifeste :
+            # `flux` porte la facette du même nom, donc ce qui rend
+            # utilisable une source alimentée par plusieurs flux, et
+            # `image` la vignette de la carte de résultat.
+            #
+            # `image` est ABSENT quand l'article n'en porte pas, plutôt
+            # que présent à vide : un `keyword` vide est un terme comme un
+            # autre pour Elasticsearch, et l'interface teste la présence
+            # du champ.
+            "extra":   {"flux": libelle, **({"image": vignette} if vignette else {})},
         })
 
     if sans_identite:

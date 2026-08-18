@@ -21,6 +21,7 @@ flux chacune**, depuis un seul conteneur.
 | **Découverte par l'environnement** | une variable `DOCSEARCH_OPT_FLUX_<SOURCE>` par source : aucune source codée en dur |
 | **Mode archive** | aucun `run_end`, donc aucune suppression — voir ci-dessous |
 | **Requête conditionnelle** | `ETag` / `Last-Modified` : un flux inchangé ne coûte rien |
+| **Vignette d'article** | l'image du flux, affichée dans la liste et le détail — voir ci-dessous |
 
 ## Le choix de conception : mode ARCHIVE
 
@@ -61,6 +62,56 @@ sien.
 réseau des modules ne lui donne rien d'autre. Il ne choisit ni son index
 ni l'ACL de ses documents : ce sont les sources déclarées à son manifeste
 qui les portent.
+
+## L'image d'un article
+
+Depuis la 0.3.0, chaque article porte l'URL de son illustration dans le
+champ supplémentaire **`image`**, déclaré par les deux sources. L'interface
+en fait une vignette sur la carte de résultat et dans la fiche détail.
+
+Un flux la range à quatre endroits selon son éditeur, lus dans cet ordre
+de fiabilité décroissante :
+
+| Emplacement | Ce qui le distingue |
+|---|---|
+| `media:content` | l'image est DÉCLARÉE — mais Media RSS sert aussi la vidéo, d'où le contrôle de `medium` / du type MIME |
+| `media:thumbnail` | une vignette par définition, rien à vérifier |
+| `enclosure` | annoncée par son type MIME (`image/*`) ; le même élément sert le son et la vidéo |
+| le corps de l'article | l'image y est seulement CONTENUE, au milieu des logos et des mouchards |
+
+Le premier candidat exploitable gagne : les flux qui en portent plusieurs
+mettent l'illustration principale en tête, et comparer les tailles
+supposerait de télécharger les images — ce que ce module ne fait jamais.
+
+Trois précautions, toutes dans `flux.py` :
+
+- **les adresses relatives sont résolues** contre le lien de l'article, à
+  défaut celui du flux. feedparser ne les résout que s'il connaît lui-même
+  une base, ce qui n'est pas le cas quand on lui passe un contenu déjà
+  téléchargé ;
+- **les pixels de traçage sont écartés** — un mouchard 1×1 ouvre souvent le
+  corps d'un article, et serait sinon « la première image » ;
+- **`data:` et les URL démesurées sont refusées.** Le champ est mappé
+  `keyword` sans `ignore_above` : un terme de plus de 32 766 octets fait
+  échouer l'indexation du DOCUMENT entier, pas seulement du champ.
+
+⚠️ **Rien n'est téléchargé, ni vérifié.** Le document porte une adresse,
+c'est le navigateur de l'utilisateur qui va la chercher — d'où la
+condition ci-dessous. Une image qui ne répond pas est masquée à
+l'affichage, la carte reste lisible.
+
+⚠️ **Les images doivent être servies depuis l'intranet.** La production
+n'a pas d'accès à l'internet public : une illustration hébergée sur un
+CDN externe ne s'affichera pas, et chaque carte attendra son délai réseau
+avant de renoncer. C'est sans conséquence pour les flux internes, qui
+servent leurs images depuis le même hôte que leurs articles ; c'est
+rédhibitoire pour un flux de presse public, qu'il ne faut de toute façon
+pas espérer atteindre depuis la production.
+
+⚠️ **Le mode archive ne rattrape pas le passé** — ici comme pour les
+dates. Les articles déjà indexés n'auront de vignette que s'ils figurent
+ENCORE dans leur flux à la passe qui suit la mise à jour du module. Les
+autres resteront sans, définitivement : la source ne les porte plus.
 
 ## Les deux dates d'un article
 
@@ -164,17 +215,17 @@ au développement et à la recette.
 # MODULE_VERSION alimente l'étiquette OCI de l'image. Sans lui, le
 # Dockerfile retombe sur « inconnu » et l'image ne dit plus quelle
 # version elle porte — seul son tag le dirait, et un tag se retague.
-podman build --build-arg MODULE_VERSION=0.2.0 -t localhost/docsearch/plugin-rss:0.2.0 .
+podman build --build-arg MODULE_VERSION=0.3.0 -t localhost/docsearch/plugin-rss:0.3.0 .
 # ⚠️ Supprimer l'archive AVANT : le transport docker-archive de podman ne
 # sait pas écrire dans une archive existante et s'arrête sur « Error:
 # docker-archive doesn't support modifying existing images ». Il n'a pas
 # d'option de forçage — vérifié sur podman 5.7.
 rm -f image.tar
-podman save -o image.tar localhost/docsearch/plugin-rss:0.2.0
-tar -cf rss-0.2.0.tar manifeste.json image.tar
+podman save -o image.tar localhost/docsearch/plugin-rss:0.3.0
+tar -cf rss-0.3.0.tar manifeste.json image.tar
 
 cd ../docsearch-infra
-sudo ./manage.sh plugin install ../docsearch-plugin-rss/rss-0.2.0.tar
+sudo ./manage.sh plugin install ../docsearch-plugin-rss/rss-0.3.0.tar
 sudo ./manage.sh plugin enable rss
 ```
 
@@ -188,7 +239,7 @@ les réglages dans le panneau d'administration, puis
 python -m pytest
 ```
 
-37 tests, aucun service ni réseau requis. Les échantillons sont de vrais
+43 tests, aucun service ni réseau requis. Les échantillons sont de vrais
 documents RSS 2.0 et Atom 1.0, passés au vrai feedparser, et les messages
 produits au **vrai validateur du contrat**.
 

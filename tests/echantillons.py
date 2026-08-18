@@ -92,3 +92,54 @@ ATOM_CORRIGE = """<?xml version="1.0" encoding="UTF-8"?>
   </entry>
 </feed>
 """
+
+# Les quatre formes sous lesquelles un flux porte l'image d'un article,
+# une par entrée, plus les deux pièges qui vont avec : un `media:content`
+# qui annonce une VIDÉO (le prendre pour une vignette donnerait un cadre
+# vide), et un pixel de traçage 1×1 en tête de corps d'article, avant
+# l'illustration.
+#
+# Les adresses sont internes : c'est le cas d'emploi réel du module, dont
+# la production n'a pas d'accès à l'internet public.
+RSS_IMAGES = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+     xmlns:media="http://search.yahoo.com/mrss/"
+     xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Intranet — Actualités</title>
+    <link>https://intranet.exemple.fr/</link>
+    <item>
+      <title>Media RSS déclaré</title>
+      <link>https://intranet.exemple.fr/actu/1</link>
+      <guid isPermaLink="false">intra-1</guid>
+      <media:content url="https://intranet.exemple.fr/img/une.jpg" medium="image" width="800" height="450"/>
+    </item>
+    <item>
+      <title>Une vidéo, et une vignette à côté</title>
+      <link>https://intranet.exemple.fr/actu/2</link>
+      <guid isPermaLink="false">intra-2</guid>
+      <media:content url="https://intranet.exemple.fr/video/reportage.mp4" medium="video"/>
+      <media:thumbnail url="https://intranet.exemple.fr/img/reportage.png"/>
+    </item>
+    <item>
+      <title>Pièce jointe typée</title>
+      <link>https://intranet.exemple.fr/actu/3</link>
+      <guid isPermaLink="false">intra-3</guid>
+      <enclosure url="https://intranet.exemple.fr/son/entretien.mp3" type="audio/mpeg" length="9999"/>
+      <enclosure url="https://intranet.exemple.fr/img/entretien.png" type="image/png" length="4242"/>
+    </item>
+    <item>
+      <title>Rien que le corps de l'article</title>
+      <link>https://intranet.exemple.fr/rubrique/actu/4</link>
+      <guid isPermaLink="false">intra-4</guid>
+      <content:encoded>&lt;p&gt;Texte.&lt;/p&gt;&lt;img src="/mesure/pixel.gif" width="1" height="1"/&gt;&lt;img src="illustration.jpg"/&gt;</content:encoded>
+    </item>
+    <item>
+      <title>Aucune image</title>
+      <link>https://intranet.exemple.fr/actu/5</link>
+      <guid isPermaLink="false">intra-5</guid>
+      <description>Une brève, sans illustration.</description>
+    </item>
+  </channel>
+</rss>
+"""
